@@ -2518,8 +2518,56 @@
     }
   }
 
+  // Bildirime tıklanınca ilgili yere yönlendir (mesaj → o DM, diğerleri → ilgili sekme).
+  // Soğuk açılışta giriş/veri henüz hazır değilse hazır olana kadar (en çok ~20 sn) bekleyip yönlendirir.
+  function handleNotifRoute(d) {
+    if (!d) return;
+    if (!state.isLoggedIn || !state.currentUser) {
+      window.__pendingNotifRoute = d;
+      if (!window.__notifRouteTimer) {
+        let tries = 0;
+        window.__notifRouteTimer = setInterval(() => {
+          tries++;
+          if (state.isLoggedIn && state.currentUser && window.__pendingNotifRoute) {
+            clearInterval(window.__notifRouteTimer); window.__notifRouteTimer = null;
+            const pend = window.__pendingNotifRoute; window.__pendingNotifRoute = null;
+            handleNotifRoute(pend);
+          } else if (tries > 40) { clearInterval(window.__notifRouteTimer); window.__notifRouteTimer = null; }
+        }, 500);
+      }
+      return;
+    }
+    try {
+      const a = d.action;
+      if (a && a.type === 'dm' && a.userId) {
+        switchTab(3);
+        try { openDmChat(a.userId); } catch (e) {}
+        return;
+      }
+      if (typeof d.tab === 'number') switchTab(d.tab);
+    } catch (e) {}
+  }
+  // Service worker'dan (sistem bildirimine tıklanınca) gelen yönlendirme mesajı
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', ev => {
+      if (ev.data && ev.data.nbNotif) handleNotifRoute(ev.data.nbNotif);
+    });
+  }
+  // Uygulama bildirimden kapalıyken açıldıysa: adres #nbnotif=... içindeki hedefe git
+  (function parseNotifHash() {
+    try {
+      const m = (location.hash || '').match(/nbnotif=([^&]+)/);
+      if (m) {
+        const d = JSON.parse(decodeURIComponent(m[1]));
+        history.replaceState(null, '', location.pathname + location.search);
+        handleNotifRoute(d);
+      }
+    } catch (e) {}
+  })();
+
   // Native Phone / Browser / In-App Push Notification Dispatcher
-  function triggerPhoneNotification(title, body, onClickTab = null) {
+  // clickAction: bildirime tıklanınca gidilecek yer, ör. { type:'dm', userId:'...' }. Yoksa onClickTab sekmesi açılır.
+  function triggerPhoneNotification(title, body, onClickTab = null, clickAction = null) {
     // 1. Show sleek top in-app push banner
     const banner = document.getElementById('live-push-banner');
     const bTitle = document.getElementById('push-banner-title');
@@ -2530,7 +2578,7 @@
       banner.classList.remove('hidden');
       banner.onclick = () => {
         banner.classList.add('hidden');
-        if (onClickTab !== null) switchTab(onClickTab);
+        handleNotifRoute({ tab: onClickTab, action: clickAction });
       };
       clearTimeout(window.__pushBannerTimer);
       window.__pushBannerTimer = setTimeout(() => {
@@ -2545,11 +2593,27 @@
       } catch (e) {}
     }
 
-    // 3. Trigger Web / PWA OS Notification
+    // 3. Trigger gerçek telefon (sistem) bildirimi.
+    // ÖNEMLİ: Android/TWA'da `new Notification()` DESTEKLENMEZ (hata fırlatır); bildirim
+    // service worker'ın showNotification()'u ile gösterilmeli. Bu yüzden uygulama içinde
+    // banner dışında telefona hiç bildirim düşmüyordu. Artık SW üzerinden gönderiyoruz.
     if ('Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification(title, { body, tag: 'nb_' + Date.now() });
-      } catch (e) {}
+      const data = { tab: onClickTab, action: clickAction };
+      const opts = {
+        body,
+        tag: 'nb_' + Date.now(),
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        data,
+        renotify: false
+      };
+      if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready
+          .then(reg => reg.showNotification(title, opts))
+          .catch(() => { try { new Notification(title, opts); } catch (e) {} });
+      } else {
+        try { new Notification(title, opts); } catch (e) {}
+      }
     }
   }
 
@@ -2966,7 +3030,7 @@
               const chatOpenWithSender = state.activeDmUserId
                 && String(m.sender_id) === String(state.activeDmUserId)
                 && dmModal && !dmModal.classList.contains('hidden');
-              if (!chatOpenWithSender) triggerPhoneNotification(`💬 ${sName}`, m.text, 3);
+              if (!chatOpenWithSender) triggerPhoneNotification(`💬 ${sName}`, m.text, 3, { type: 'dm', userId: m.sender_id });
             }
           }
         }
@@ -6383,7 +6447,9 @@
         });
         state.ciCameraFacing = facing;
         video.srcObject = state.cameraStream;
-        video.style.transform = 'none';
+        // Ön kamera: tarayıcı önizlemeyi kendiliğinden aynalar; scaleX(-1) ile ters çevirip DÜZ gösteriyoruz.
+        // Yakalama (drawImage) zaten aynasız/düz olduğundan önizleme ile kayıt tutarlı (ikisi de düz) olur.
+        video.style.transform = (facing === 'user') ? 'scaleX(-1)' : 'none';
         document.getElementById('ci-photo-empty').classList.add('hidden');
         document.getElementById('ci-photo-preview-wrap').classList.add('hidden');
         document.getElementById('ci-camera-stream-wrap').classList.remove('hidden');
