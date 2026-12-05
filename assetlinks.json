@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.vekragroup.neredeburada",
+    "sha256_cert_fingerprints": ["95:14:5D:23:B6:2A:C7:26:B2:E7:30:E4:62:36:B4:66:6D:D0:3A:4E:7A:99:AE:D4:88:7A:B9:41:F9:E9:A6:50"]
+  }
+}]
