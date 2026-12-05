@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "io.github.vekragroup.twa",
+    "sha256_cert_fingerprints": ["22:6F:3F:47:AD:0D:FE:13:B3:43:74:C7:22:CD:75:7E:5B:5F:7F:0B:53:4E:23:05:80:12:8E:76:22:1F:DE:E0"]
+  }
+}]
