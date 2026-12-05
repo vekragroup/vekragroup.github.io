@@ -2618,9 +2618,55 @@
   }
 
   function requestNotificationPermission() {
-    if ('Notification' in window && Notification.permission === 'default') {
-      try { Notification.requestPermission(); } catch (e) {}
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'granted') {
+      setupPushSubscription();
+    } else if (Notification.permission === 'default') {
+      try { Notification.requestPermission().then(p => { if (p === 'granted') setupPushSubscription(); }); } catch (e) {}
     }
+  }
+
+  // ===== Web Push (uygulama tamamen kapalıyken bile bildirim) =====
+  const NB_VAPID_PUBLIC = 'BJN-lI_87WgC09Cq1aZRazK0yCTEVwZ6qs9xcL26jKV00YlCTHO_YjpVxDBXhhK0wYbz_fbJghDiyrd4vLO8Xg0';
+  function nbUrlB64ToUint8(base64) {
+    const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+    const b64 = (base64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(b64);
+    const arr = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
+  async function setupPushSubscription() {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      if (!state.currentUser || !sbClient) return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: nbUrlB64ToUint8(NB_VAPID_PUBLIC) });
+      }
+      const j = sub.toJSON();
+      if (!j || !j.endpoint || !j.keys) return;
+      await sbClient.from('push_subscriptions').upsert({
+        profile_id: String(state.currentUser.id),
+        endpoint: j.endpoint,
+        p256dh: j.keys.p256dh,
+        auth: j.keys.auth,
+        user_agent: (navigator.userAgent || '').slice(0, 200),
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'endpoint' });
+    } catch (e) {}
+  }
+  // Bir olayda alıcıya (kapalı olsa bile) push gönder
+  function sendPushTo(recipientId, title, body, action) {
+    try {
+      if (!sbClient || !recipientId) return;
+      if (state.currentUser && String(recipientId) === String(state.currentUser.id)) return;
+      sbClient.functions.invoke('send-push', {
+        body: { recipientId: String(recipientId), title, body, action: action || null }
+      }).catch(() => {});
+    } catch (e) {}
   }
 
   // Bildirim banner'ı: kullanıcı yukarı doğru scroll yaptığında gizlensin (içeriği kapatmasın)
@@ -7355,6 +7401,7 @@
       try {
         await sbClient.from('friendships').insert(newReq);
       } catch (e) {}
+      sendPushTo(targetProfile.id, '👋 Yeni Arkadaşlık İsteği', `${my.display_name} (@${my.username}) seni arkadaş eklemek istiyor`, { tab: 3 });
     }
     updateNavigationPurpleDots();
     showToast(`@${targetProfile.username} kullanıcısına arkadaşlık isteği gönderildi ✓`);
@@ -10932,6 +10979,8 @@
       if (sbClient) {
         try { await sbClient.from('messages').insert(msgObj); } catch (e) {}
       }
+      // Alıcıya push (uygulaması kapalı olsa bile telefonuna bildirim düşsün)
+      sendPushTo(state.activeDmUserId, `💬 ${state.currentUser.display_name}`, txt, { type: 'dm', userId: state.currentUser.id });
       renderDmMessages();
       renderSocialTab();
     };
