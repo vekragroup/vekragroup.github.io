@@ -6943,7 +6943,19 @@
       if (m.receiver_id === myId) partnerIds.add(m.sender_id);
     });
 
-    const partners = state.profiles.filter(p => partnerIds.has(p.id) && !isBlockedBetween(myId, p.id));
+    const lastMsgTime = (pid) => {
+      let t = 0;
+      for (const m of state.messages) {
+        if ((m.sender_id === myId && m.receiver_id === pid) || (m.sender_id === pid && m.receiver_id === myId)) {
+          const ts = new Date(m.created_at).getTime() || 0;
+          if (ts > t) t = ts;
+        }
+      }
+      return t;
+    };
+    const partners = state.profiles
+      .filter(p => partnerIds.has(p.id) && !isBlockedBetween(myId, p.id))
+      .sort((a, b) => lastMsgTime(b.id) - lastMsgTime(a.id));
 
     if (!partners.length) {
       dmList.innerHTML = `<div class="p-5 rounded-2xl theme-card text-xs theme-subtext text-center">Henüz mesajlaşman yok. Yukarıdaki QR Kod butonundan arkadaşının QR kodunu okutarak arkadaş ekleyebilirsin.</div>`;
