@@ -2438,6 +2438,8 @@
           if (!state.activeSessionToken) {
             state.activeSessionToken = sessionStorage.getItem('nb_active_session_token') || localStorage.getItem('nb_session_tok_' + found.id) || found.active_session_token || '';
           }
+          // Her açılışta otomatik push aboneliği (izin verilmişse; pencere açmaz)
+          try { if (typeof setupPushSubscription === 'function') setTimeout(() => { try { setupPushSubscription(); } catch (e) {} }, 1500); } catch (e) {}
         }
       }
 
